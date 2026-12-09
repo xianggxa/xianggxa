@@ -20,18 +20,18 @@
 <textarea id="result" readonly placeholder="合并内容将显示在这里" aria-label="合并后的内容" spellcheck="false"></textarea>
 <button id="copy" class="primary" disabled>复制全部内容</button>
 <div class="buttons"><button id="undo" disabled>撤销上一个</button><button class="danger" id="clear" disabled>清空</button></div>
-<p>同一二维码停留在画面中只录入一次。如需重复录入相同内容，请移开二维码约一秒再扫描。</p></section>
+<p>本次扫描中，相同二维码内容只录入一次，重复扫描自动跳过。撤销或清空后可重新扫描。</p></section>
 <p class="foot">所有内容仅在当前页面内存中处理，不上传、不持久化。关闭或刷新页面会清空结果。</p>
 </main>
 <script src="./jsQR.js"></script>
 <script>
 'use strict';
-const $=id=>document.getElementById(id), video=$('video'), canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{willReadFrequently:true}), parts=[];
+const $=id=>document.getElementById(id), video=$('video'), canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{willReadFrequently:true}), parts=[], seen=new Set();
 let stream=null, running=false, starting=false, generation=0, frame=0, lastFrame=0, lastValue=null, lastSeen=0, flashTimer=0;
 function status(msg,error=false){$('status').textContent=msg;$('status').dataset.error=String(error)}
 function render(){const joined=parts.join('');$('result').value=joined;$('count').textContent=parts.length;$('length').textContent=new TextEncoder().encode(joined).length;for(const id of ['copy','undo','clear'])$(id).disabled=!parts.length}
 function buttons(){$('start').disabled=running||starting;$('stop').disabled=!running&&!starting}
-function accept(value){parts.push(value);render();status('已录入第 '+parts.length+' 个二维码');$('camera').classList.add('flash');clearTimeout(flashTimer);flashTimer=setTimeout(()=>$('camera').classList.remove('flash'),230);$('hint').textContent='识别成功 · 继续扫描'}
+function accept(value){if(seen.has(value)){status('重复二维码，已自动跳过');$('hint').textContent='重复内容 · 请扫描下一个';return false}seen.add(value);parts.push(value);render();status('已录入第 '+parts.length+' 个二维码');$('camera').classList.add('flash');clearTimeout(flashTimer);flashTimer=setTimeout(()=>$('camera').classList.remove('flash'),230);$('hint').textContent='识别成功 · 继续扫描';return true}
 function scan(t){if(!running)return;frame=requestAnimationFrame(scan);if(t-lastFrame<140||video.readyState<2||!video.videoWidth)return;lastFrame=t;
 try{const scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight)),w=Math.round(video.videoWidth*scale),h=Math.round(video.videoHeight*scale);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}ctx.drawImage(video,0,0,w,h);const pixels=ctx.getImageData(0,0,w,h);const code=jsQR(pixels.data,w,h,{inversionAttempts:'attemptBoth'});
 if(code){const value=code.data;if(lastValue===null||value!==lastValue){lastValue=value;accept(value)}lastSeen=t}
@@ -41,8 +41,8 @@ function stop(){generation++;running=false;starting=false;cancelAnimationFrame(f
 async function start(){if(running||starting)return;if(typeof jsQR!=='function'){status('识别库加载失败，请刷新页面重试',true);return}if(!navigator.mediaDevices?.getUserMedia){status('请使用 Safari 打开 HTTPS 网页，并允许摄像头权限',true);return}
 starting=true;const token=++generation;buttons();status('正在打开摄像头…');try{const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});if(token!==generation){s.getTracks().forEach(x=>x.stop());return}stream=s;video.srcObject=s;await video.play();if(token!==generation)return;starting=false;running=true;lastFrame=0;lastValue=null;buttons();$('hint').textContent='对准二维码';status('正在连续扫码');frame=requestAnimationFrame(scan)}catch(e){if(token!==generation)return;stop();status(e.name==='NotAllowedError'?'摄像头权限未允许，请检查 Safari 网站设置后重试':'无法打开摄像头：'+e.message,true)}}
 $('start').onclick=start;$('stop').onclick=()=>{stop();status('已停止，扫描结果仍保留')};
-$('undo').onclick=()=>{parts.pop();render();status('已撤销上一个二维码')};
-$('clear').onclick=()=>{if(!confirm('清空全部扫描结果？'))return;parts.length=0;render();status('已清空')};
+$('undo').onclick=()=>{if(!parts.length)return;seen.delete(parts.pop());render();status('已撤销上一个二维码')};
+$('clear').onclick=()=>{if(!confirm('清空全部扫描结果？'))return;parts.length=0;seen.clear();render();status('已清空')};
 $('copy').onclick=async()=>{const value=parts.join('');try{await navigator.clipboard.writeText(value);status('已复制全部内容')}catch(e){$('result').focus();$('result').select();$('result').setSelectionRange(0,$('result').value.length);status('自动复制失败，已选中文本，请长按复制',true)}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(running||starting)){stop();status('已暂停，返回后可继续扫码')}});window.addEventListener('pagehide',stop);render();buttons();
 </script></body></html>
